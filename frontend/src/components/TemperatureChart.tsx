@@ -8,13 +8,22 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { formatTime, formatTimestamp, formatValue } from "./telemetry";
+import { HISTORY_LIMIT } from "../api/telemetry";
+import { formatTime, formatTimestamp, formatValue } from "../format";
+import { TEMPERATURE_GAUGE } from "../sensors";
+import type { HistoryMode, TemperaturePoint } from "../types";
 
-export default function TemperatureChart({ history, mode, onChange, hasError }) {
+interface ChartProps {
+  history: TemperaturePoint[] | null;
+  mode: HistoryMode;
+  onChange: (mode: HistoryMode) => void;
+  hasError: boolean;
+}
+
+export default function TemperatureChart({ history, mode, onChange, hasError }: ChartProps) {
   const isAverage = mode === "minute";
-  const points = (history ?? [])
-    .map((row) => ({ time: Date.parse(row.timestamp), value: isAverage ? row.average : row.value }))
-    .reverse();
+  const { max, threshold } = TEMPERATURE_GAUGE;
+  const points = history ?? [];
   const tickStep = Math.max(1, Math.ceil(points.length / 6));
   const ticks = points.filter((_, index) => index % tickStep === 0).map((point) => point.time);
 
@@ -23,9 +32,9 @@ export default function TemperatureChart({ history, mode, onChange, hasError }) 
       <div className="panel-header">
         <div>
           <h2 id="chart-title">Histórico de temperatura</h2>
-          <p>{isAverage ? "Até 30 minutos com leituras do sensor S01" : "Até 30 leituras recentes do sensor S01"}</p>
+          <p>Até {HISTORY_LIMIT} {isAverage ? "minutos com leituras do sensor S01" : "leituras recentes do sensor S01"}</p>
         </div>
-        <span className="chart-key">Alerta acima de 850 °C</span>
+        <span className="chart-key">Alerta acima de {threshold} °C</span>
       </div>
       <div className="chart-modes" role="group" aria-label="Visualização do histórico de temperatura">
         <button type="button" aria-pressed={!isAverage} onClick={() => onChange("raw")}>Leituras individuais</button>
@@ -48,19 +57,19 @@ export default function TemperatureChart({ history, mode, onChange, hasError }) 
                 tickLine={false}
               />
               <YAxis
-                domain={[0, 1000]}
-                ticks={[0, 250, 500, 850, 1000]}
+                domain={[0, max]}
+                ticks={[0, max / 4, max / 2, threshold, max]}
                 unit=" °C"
                 tick={{ fill: "#aabccc", fontSize: 12 }}
                 axisLine={false}
                 tickLine={false}
                 width={67}
               />
-              <ReferenceLine y={850} stroke="#ffc65a" strokeDasharray="6 5" />
+              <ReferenceLine y={threshold} stroke="#ffc65a" strokeDasharray="6 5" />
               <Tooltip
                 contentStyle={{ background: "#213142", borderColor: "#526779", color: "#eef4fa" }}
-                labelFormatter={formatTimestamp}
-                formatter={(value) => [`${formatValue(value)} °C`, isAverage ? "Média do minuto" : "Temperatura"]}
+                labelFormatter={(value) => formatTimestamp(Number(value))}
+                formatter={(value) => [`${formatValue(Number(value))} °C`, isAverage ? "Média do minuto" : "Temperatura"]}
               />
               <Line
                 type="linear"

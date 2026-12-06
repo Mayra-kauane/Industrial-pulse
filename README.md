@@ -54,7 +54,7 @@ Os cartões são preenchidos quando o simulador grava o primeiro lote. Para para
 | `simulator/` | Gera leituras a cada dois segundos, calcula alertas e grava no banco com PyMongo. |
 | `mongodb/` | Usa a imagem oficial do MongoDB. Os dados ficam no volume `mongo-data`. |
 | `api/` | Consulta as leituras, valida os parâmetros com Pydantic e oferece a documentação OpenAPI. |
-| `frontend/` | Exibe cartões, medidores, gráfico e tabela. O Vite compila o React, e o Nginx serve o painel e encaminha as chamadas de API. |
+| `frontend/` | Painel em React e TypeScript. Os componentes, o acesso à API e o controle da conexão ficam em módulos separados. O Vite compila o painel, e o Nginx serve a interface e encaminha as chamadas de API. |
 | `tests/` | Testa o simulador, a persistência e os endpoints com Pytest. |
 
 O arquivo `docker-compose.yml` conecta os quatro serviços. Dentro da rede Docker, o backend e o simulador acessam o banco pelo nome `mongodb`. No navegador, o frontend e as rotas da API usam a mesma porta.
@@ -131,7 +131,9 @@ No Linux ou WSL, use `python3 -m venv .venv` e substitua `.\.venv\Scripts\python
 
 ## Integração contínua
 
-O workflow [CI](.github/workflows/ci.yml) roda a cada push em uma branch e em pull requests. Ele executa os testes com Python 3.12, compila o frontend com Node.js 24 e verifica a configuração e a compilação dos serviços Docker. Os resultados ficam na aba **Actions** do GitHub.
+O workflow [CI](.github/workflows/ci.yml) roda a cada push em uma branch e em pull requests. Ele executa os testes com Python 3.12, verifica os tipos do frontend antes de compilá-lo com Node.js 24 e verifica a configuração e a compilação dos serviços Docker. Os resultados ficam na aba **Actions** do GitHub.
+
+Para verificar somente a tipagem no ambiente de desenvolvimento, execute `npm ci` e `npm run typecheck` dentro de `frontend/`.
 
 ## Limitações conhecidas
 
