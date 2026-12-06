@@ -1,0 +1,38 @@
+services:
+  mongodb:
+    build: ./mongodb
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand({ping: 1}).ok === 1 ? 0 : 1)"]
+      interval: 3s
+      timeout: 5s
+      retries: 15
+
+  simulator:
+    build: ./simulator
+    environment:
+      MONGODB_URI: mongodb://mongodb:27017
+      MONGODB_DATABASE: ${MONGODB_DATABASE:-industrial_pulse}
+    depends_on:
+      mongodb:
+        condition: service_healthy
+
+  api:
+    build: ./api
+    environment:
+      MONGODB_URI: mongodb://mongodb:27017
+      MONGODB_DATABASE: ${MONGODB_DATABASE:-industrial_pulse}
+    depends_on:
+      mongodb:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-8080}:80"
+    depends_on:
+      - api
+
+volumes:
+  mongo-data:
