@@ -51,3 +51,30 @@ docker exec -it industrial-pulse-mongodb-local mongosh industrial_pulse
 ```
 
 No shell do MongoDB, execute `db.readings.find().limit(6)`.
+
+## Executar a API
+
+Com o MongoDB rodando e as variáveis do `.env` carregadas no PowerShell, execute na raiz do projeto, com o ambiente virtual Python ativo:
+
+```powershell
+python -m pip install -r api/requirements.txt
+python -m uvicorn api.main:app
+```
+
+Abra [o Swagger local](http://127.0.0.1:8000/docs) para testar os endpoints pelo navegador.
+
+| Endpoint | O que retorna |
+| --- | --- |
+| `GET /api/readings` | Histórico do mais recente para o mais antigo. Aceita `sensor`, `from`, `to`, `level` e `limit`. |
+| `GET /api/readings/latest` | Uma leitura por sensor com dados disponíveis. |
+| `GET /api/alerts` | Leituras em atenção ou críticas. Aceita `level`, `sensor`, `from`, `to` e `limit`. |
+| `GET /api/health` | Status da API e da conexão com o MongoDB. |
+
+Use datas ISO 8601 com fuso horário (por exemplo, `2026-12-06T00:00:00Z`). Os limites do período são inclusivos. `limit` vai de 1 a 1000 e o padrão é 100. A API retorna HTTP 422 para filtros inválidos e HTTP 503 durante uma falha no banco. O Swagger permanece acessível durante a falha.
+
+### Executar os testes
+
+```powershell
+python -m pip install -r requirements-dev.txt
+python -m pytest -q
+```

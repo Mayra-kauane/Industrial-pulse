@@ -1,0 +1,131 @@
+import os
+from contextlib import asynccontextmanager
+from datetime import datetime
+from typing import Annotated, Literal
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
+from pydantic import AwareDatetime, BaseModel
+from pymongo import MongoClient
+from pymongo.collection import Collection
+from pymongo.errors import PyMongoError
+
+
+Sensor = Literal["S01", "S02", "S03", "S04", "S06", "S09"]
+AlertLevel = Literal["NORMAL", "ATENÇÃO", "CRÍTICO"]
+ViolationLevel = Literal["ATENÇÃO", "CRÍTICO"]
+NEWEST_FIRST = [("timestamp", -1), ("_id", -1)]
+
+
+class Reading(BaseModel):
+    sensor_id: Sensor
+    value: float | int | list[float] | str | bool
+    unit: str | None
+    timestamp: datetime
+    alert_level: AlertLevel
+
+
+class Health(BaseModel):
+    api: Literal["ok"] = "ok"
+    mongodb: Literal["ok"] = "ok"
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    with MongoClient(
+        os.getenv("MONGODB_URI", "mongodb://127.0.0.1:27017"),
+        timeoutMS=1000,
+        tz_aware=True,
+    ) as client:
+        database = client[os.getenv("MONGODB_DATABASE", "industrial_pulse")]
+        app.state.readings = database["readings"]
+        yield
+
+
+app = FastAPI(
+    title="Industrial Pulse API",
+    lifespan=lifespan,
+    responses={503: {"description": "MongoDB indisponível"}},
+)
+
+
+def get_collection(request: Request) -> Collection:
+    return request.app.state.readings
+
+
+Readings = Annotated[Collection, Depends(get_collection)]
+Start = Annotated[AwareDatetime | None, Query(alias="from")]
+End = Annotated[AwareDatetime | None, Query(alias="to")]
+Limit = Annotated[int, Query(ge=1, le=1000)]
+
+
+def reading_filter(sensor, start, end):
+    if start is not None and end is not None and start > end:
+        raise HTTPException(status_code=422, detail="'from' deve ser anterior ou igual a 'to'.")
+
+    filters = {}
+    if sensor is not None:
+        filters["sensor_id"] = sensor
+    period = {}
+    if start is not None:
+        period["$gte"] = start
+    if end is not None:
+        period["$lte"] = end
+    if period:
+        filters["timestamp"] = period
+    return filters
+
+
+@app.exception_handler(PyMongoError)
+async def database_error(request: Request, error: PyMongoError):
+    return JSONResponse(
+        status_code=503,
+        content={"api": "ok", "mongodb": "unavailable", "detail": "MongoDB indisponível."},
+    )
+
+
+@app.get("/api/readings", response_model=list[Reading])
+def list_readings(
+    collection: Readings,
+    sensor: Sensor | None = None,
+    start: Start = None,
+    end: End = None,
+    limit: Limit = 100,
+    level: AlertLevel | None = None,
+):
+    filters = reading_filter(sensor, start, end)
+    if level is not None:
+        filters["alert_level"] = level
+    return list(collection.find(filters, {"_id": 0}).sort(NEWEST_FIRST).limit(limit))
+
+
+@app.get("/api/readings/latest", response_model=list[Reading])
+def latest_readings(collection: Readings):
+    pipeline = [
+        {"$sort": dict(NEWEST_FIRST)},
+        {"$group": {"_id": "$sensor_id", "reading": {"$first": "$$ROOT"}}},
+        {"$sort": {"_id": 1}},
+        {"$replaceWith": "$reading"},
+        {"$project": {"_id": 0}},
+    ]
+    return list(collection.aggregate(pipeline))
+
+
+@app.get("/api/alerts", response_model=list[Reading])
+def list_alerts(
+    collection: Readings,
+    level: ViolationLevel | None = None,
+    sensor: Sensor | None = None,
+    start: Start = None,
+    end: End = None,
+    limit: Limit = 100,
+):
+    filters = reading_filter(sensor, start, end)
+    filters["alert_level"] = level if level is not None else {"$in": ["ATENÇÃO", "CRÍTICO"]}
+    return list(collection.find(filters, {"_id": 0}).sort(NEWEST_FIRST).limit(limit))
+
+
+@app.get("/api/health")
+def health(collection: Readings) -> Health:
+    collection.database.client.admin.command("ping")
+    return Health()
