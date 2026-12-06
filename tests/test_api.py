@@ -1,11 +1,13 @@
+import asyncio
+import json
 from datetime import datetime, timezone
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
 from pymongo.errors import ServerSelectionTimeoutError
 
-from api.main import app, get_collection
+from api.main import app, get_collection, reading_events
 from simulator.simulator import Simulator
 
 
@@ -103,6 +105,49 @@ def test_latest_and_filters_support_all_ten_sensors(api_client):
         collection.find.assert_called_with({"sensor_id": sensor}, {"_id": 0})
 
     assert saved["S10"]["alert_level"] == "ATENÇÃO"
+
+
+def test_stream_emits_batches_once_and_recovers_after_database_error():
+    collection = MagicMock()
+    batch = Simulator().step()
+    newest = {"_id": 1, "timestamp": batch[0]["timestamp"]}
+    collection.find_one.side_effect = [
+        newest, newest, ServerSelectionTimeoutError(), ServerSelectionTimeoutError(), newest,
+    ]
+    collection.find.return_value = batch
+
+    async def record_events():
+        with patch("api.main.asyncio.sleep"):
+            stream = reading_events(collection)
+            try:
+                return [await anext(stream) for _ in range(6)]
+            finally:
+                await stream.aclose()
+
+    retry, update, idle, unavailable, repeated_failure, recovery = asyncio.run(record_events())
+    assert retry == "retry: 3000\n\n"
+    assert update.startswith("event: readings\n")
+    assert len(json.loads(update.splitlines()[1].removeprefix("data: "))) == 10
+    assert idle == repeated_failure == ": heartbeat\n\n"
+    assert unavailable.startswith("event: unavailable\n")
+    assert recovery == update
+    assert collection.find.call_count == 2
+
+
+def test_stream_route_uses_event_stream_and_disables_proxy_buffering(api_client):
+    client, collection = api_client
+
+    async def finite_stream(readings):
+        assert readings is collection
+        yield "event: readings\ndata: []\n\n"
+
+    with patch("api.main.reading_events", finite_stream):
+        response = client.get("/api/readings/stream")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.headers["x-accel-buffering"] == "no"
+    assert response.text == "event: readings\ndata: []\n\n"
 
 
 def test_alerts_exclude_normal_by_default(api_client):

@@ -233,7 +233,7 @@ export default function App() {
         <section className="overview" aria-labelledby="overview-title">
           <div className="dashboard-heading">
             <h1 id="overview-title">Visão operacional</h1>
-            <p>{data ? `Última atualização: ${formatTime(data.updatedAt)}` : "Atualização automática a cada 3 s"}</p>
+            <p>{data ? `Última atualização: ${formatTime(data.updatedAt)}` : "Conectando à telemetria…"}</p>
           </div>
           <dl className="summary">
             <div><dt>Estado da máquina</dt><dd className={LEVEL_CLASSES[machine?.alert_level]}>{machine?.value ?? "—"}</dd></div>
