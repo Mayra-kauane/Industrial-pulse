@@ -93,6 +93,33 @@ def test_alerts_exclude_normal_by_default(api_client):
     )
 
 
+def test_alerts_accept_sensor_level_and_inclusive_period_together(api_client):
+    client, collection = api_client
+    start = datetime(2026, 12, 5, 18, tzinfo=timezone.utc)
+    end = datetime(2026, 12, 5, 19, tzinfo=timezone.utc)
+
+    response = client.get(
+        "/api/alerts",
+        params={
+            "sensor": "S02",
+            "level": "CRÍTICO",
+            "from": start.isoformat(),
+            "to": end.isoformat(),
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json() == []
+    collection.find.assert_called_once_with(
+        {
+            "sensor_id": "S02",
+            "timestamp": {"$gte": start, "$lte": end},
+            "alert_level": "CRÍTICO",
+        },
+        {"_id": 0},
+    )
+
+
 @pytest.mark.parametrize(
     ("path", "params"),
     [
