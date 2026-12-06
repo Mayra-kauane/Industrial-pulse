@@ -12,6 +12,12 @@ import {
 const TemperatureChart = lazy(() => import("./TemperatureChart.jsx"));
 
 const EMPTY_FILTERS = { sensor: "", level: "", from: "", to: "" };
+const SENSOR_GROUPS = [
+  { title: "Condições operacionais", sensors: ["S01", "S02", "S03", "S09"] },
+  { title: "Segurança e recursos", sensors: ["S06", "S10"] },
+  { title: "Produção, potência e ambiente", sensors: ["S05", "S07", "S08", "S04"] },
+];
+const SENSOR_BY_ID = new Map(SENSORS.map((sensor) => [sensor.id, sensor]));
 const COLUMNS = [
   ["timestamp", "Horário"],
   ["sensor_id", "Sensor"],
@@ -32,25 +38,34 @@ function AlertBadge({ level }) {
 function SensorCard({ sensor, reading }) {
   const level = reading ? LEVEL_CLASSES[reading.alert_level] : "unknown";
   const textValue = reading ? formatValue(reading.value) : "—";
-  const isText = typeof reading?.value !== "number";
+  const isGauge = Boolean(sensor.max);
+  const isReservoir = sensor.id === "S10";
+  const sweep = reading && isGauge ? 180 * reading.value / sensor.max : 0;
+  const threshold = isGauge ? 180 * sensor.threshold / sensor.max : 0;
 
   return (
-    <article className={`sensor-card ${level}`}>
-      <span className="sensor-id">{sensor.id}</span>
-      <h3>{sensor.name}</h3>
-      <div className={`sensor-value${isText ? " text-value" : ""}`}>
-        {textValue} {reading && sensor.unit && <small>{sensor.unit}</small>}
-      </div>
-      {sensor.max && (
-        <div className="gauge">
-          <meter
-            aria-label={sensor.name}
-            min={0}
-            max={sensor.max}
-            value={reading?.value ?? 0}
+    <article className={`sensor-card ${level}${isGauge ? " gauge-card" : ""}`}>
+      <h3><span className="sensor-id">{sensor.id}</span> {sensor.name}</h3>
+      <div className={isGauge ? "gauge" : undefined}>
+        {isGauge && (
+          <div
+            className="gauge-arc"
+            aria-hidden="true"
+            style={{ "--sweep": `${sweep}deg`, "--threshold": `${threshold}deg` }}
           />
-          <span className="threshold" style={{ left: `${sensor.threshold / sensor.max * 100}%` }} />
+        )}
+        <div className="sensor-value">
+          {textValue} {reading && sensor.unit && <small>{sensor.unit}</small>}
         </div>
+      </div>
+      {isGauge && (
+        <p className="sensor-note">Limite superior · {sensor.threshold} {sensor.unit}</p>
+      )}
+      {isReservoir && (
+        <>
+          <meter aria-label="Nível do reservatório" min={0} max={100} value={reading?.value ?? 0} />
+          <p className="sensor-note">Limite inferior · 15%</p>
+        </>
       )}
       <div className="sensor-status">
         {reading ? <AlertBadge level={reading.alert_level} /> : <span>Sem leitura</span>}
@@ -122,16 +137,20 @@ function ReadingsTable({ data, query, onApply, isLoading, hasError }) {
       </div>
       <form className="filters" onSubmit={apply}>
         <label>Sensor
-          <select name="sensor" value={draft.sensor} onChange={setField}>
-            <option value="">Todos os sensores</option>
-            {SENSORS.map(({ id, name }) => <option key={id} value={id}>{id} · {name}</option>)}
-          </select>
+          <span className="select-field">
+            <select name="sensor" value={draft.sensor} onChange={setField}>
+              <option value="">Todos os sensores</option>
+              {SENSORS.map(({ id, name }) => <option key={id} value={id}>{id} · {name}</option>)}
+            </select>
+          </span>
         </label>
         <label>Nível de alerta
-          <select name="level" value={draft.level} onChange={setField}>
-            <option value="">Todos os níveis</option>
-            {LEVELS.map((level) => <option key={level} value={level}>{level}</option>)}
-          </select>
+          <span className="select-field">
+            <select name="level" value={draft.level} onChange={setField}>
+              <option value="">Todos os níveis</option>
+              {LEVELS.map((level) => <option key={level} value={level}>{level}</option>)}
+            </select>
+          </span>
         </label>
         <label>Data inicial
           <input type="datetime-local" name="from" value={draft.from} onChange={setField} />
@@ -162,7 +181,7 @@ function ReadingsTable({ data, query, onApply, isLoading, hasError }) {
             {sorted.map((row, index) => (
               <tr key={`${row.sensor_id}-${row.timestamp}-${index}`}>
                 <td><time dateTime={row.timestamp}>{formatTimestamp(new Date(row.timestamp))}</time></td>
-                <td><strong>{row.sensor_id}</strong> {SENSORS.find((sensor) => sensor.id === row.sensor_id)?.name}</td>
+                <td><strong>{row.sensor_id}</strong> {SENSOR_BY_ID.get(row.sensor_id)?.name}</td>
                 <td>{formatValue(row.value)} {row.unit}</td>
                 <td><AlertBadge level={row.alert_level} /></td>
               </tr>
@@ -188,12 +207,21 @@ export default function App() {
   const { data, error } = useTelemetry(query);
   const readings = new Map(data?.latest.map((row) => [row.sensor_id, row]));
   const status = error ? "offline" : data ? "online" : "connecting";
+  const machine = readings.get("S04");
+  const alerts = SENSORS.flatMap((sensor) => {
+    const reading = readings.get(sensor.id);
+    return reading && reading.alert_level !== "NORMAL" ? [{ sensor, reading }] : [];
+  });
+  const alertTone = alerts.some(({ reading }) => reading.alert_level === "CRÍTICO") ? "critical" : "warning";
 
   return (
     <>
       <header className="topbar">
         <div className="shell topbar-content">
-          <div className="brand"><span className="brand-mark" aria-hidden="true" />Industrial Pulse</div>
+          <div className="brand">
+            <span className="brand-mark" aria-hidden="true" />
+            <div><strong>Industrial Pulse</strong><p>Central de telemetria industrial</p></div>
+          </div>
           <span className={`connection ${status}`} role="status">
             <span className="status-dot" />
             {error ? "Conexão interrompida" : data ? "Conectado" : "Conectando…"}
@@ -201,24 +229,48 @@ export default function App() {
         </div>
       </header>
       <main className="shell dashboard">
-        <div className="dashboard-heading">
-          <h1>Monitoramento industrial</h1>
-          <p>{data ? `Última atualização: ${formatTime(data.updatedAt)}` : "Atualização automática a cada 3 s"}</p>
-        </div>
+        <section className="overview" aria-labelledby="overview-title">
+          <div className="dashboard-heading">
+            <h1 id="overview-title">Visão operacional</h1>
+            <p>{data ? `Última atualização: ${formatTime(data.updatedAt)}` : "Atualização automática a cada 3 s"}</p>
+          </div>
+          <dl className="summary">
+            <div><dt>Estado da máquina</dt><dd className={LEVEL_CLASSES[machine?.alert_level]}>{machine?.value ?? "—"}</dd></div>
+            <div><dt>Sensores com leitura</dt><dd>{readings.size} <small>/ {SENSORS.length}</small></dd></div>
+            <div><dt>Alertas ativos</dt><dd className={alerts.length ? alertTone : undefined}>{data ? alerts.length : "—"}</dd></div>
+          </dl>
+        </section>
         {error && (
           <p className="connection-alert" role="alert">
             <strong>{error}</strong> {data && "Os dados exibidos são da última atualização. "}
             O painel tentará reconectar automaticamente.
           </p>
         )}
-        <section aria-labelledby="sensors-title">
-          <h2 id="sensors-title" className="section-title">Sensores</h2>
-          {!data && !error && <p className="loading" role="status">Carregando dados dos sensores…</p>}
-          <div className="sensor-grid">
-            {SENSORS.map((sensor) => <SensorCard key={sensor.id} sensor={sensor} reading={readings.get(sensor.id)} />)}
-          </div>
-        </section>
-        <Suspense fallback={<section className="panel empty chart-empty">Carregando gr?fico?</section>}>
+        {alerts.length > 0 && (
+          <section className={`alert-strip ${alertTone}`} aria-labelledby="active-alerts">
+            <h2 id="active-alerts">{error ? "Alertas da última leitura" : "Sensores em alerta"}</h2>
+            <ul>
+              {alerts.map(({ sensor, reading }) => (
+                <li key={sensor.id}>
+                  <AlertBadge level={reading.alert_level} />
+                  <span>{sensor.name} · {formatValue(reading.value)} {sensor.unit}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {!data && !error && <p className="loading" role="status">Carregando dados dos sensores…</p>}
+        <div className="sensor-layout">
+          {SENSOR_GROUPS.map(({ title, sensors }, index) => (
+            <section key={title} className="sensor-group" aria-labelledby={`sensor-group-${index}`}>
+              <h2 id={`sensor-group-${index}`} className="section-title">{title}</h2>
+              <div className="sensor-grid">
+                {sensors.map((id) => <SensorCard key={id} sensor={SENSOR_BY_ID.get(id)} reading={readings.get(id)} />)}
+              </div>
+            </section>
+          ))}
+        </div>
+        <Suspense fallback={<section className="panel empty chart-empty">Carregando gráfico…</section>}>
           <TemperatureChart history={data?.history ?? []} />
         </Suspense>
         <ReadingsTable data={data} query={query} onApply={setQuery} isLoading={!data && !error} hasError={Boolean(error)} />
