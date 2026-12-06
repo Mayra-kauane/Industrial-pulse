@@ -5,8 +5,12 @@ export const SENSORS = [
   { id: "S02", name: "Pressão", unit: "bar", max: 250, threshold: 200 },
   { id: "S03", name: "Vibração", unit: "RMS" },
   { id: "S04", name: "Status da máquina" },
+  { id: "S05", name: "Peças produzidas", unit: "un" },
   { id: "S06", name: "Barreira de segurança" },
+  { id: "S07", name: "Potência elétrica", unit: "kW" },
+  { id: "S08", name: "Umidade", unit: "%" },
   { id: "S09", name: "Rotação", unit: "RPM" },
+  { id: "S10", name: "Nível do reservatório", unit: "%" },
 ];
 
 export const LEVELS = ["NORMAL", "ATENÇÃO", "CRÍTICO"];

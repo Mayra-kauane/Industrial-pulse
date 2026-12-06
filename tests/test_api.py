@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from pymongo.errors import ServerSelectionTimeoutError
 
 from api.main import app, get_collection
+from simulator.simulator import Simulator
 
 
 @pytest.fixture
@@ -80,6 +81,28 @@ def test_latest_readings(api_client):
         "_id": "$sensor_id",
         "reading": {"$first": "$$ROOT"},
     }
+
+
+def test_latest_and_filters_support_all_ten_sensors(api_client):
+    client, collection = api_client
+    readings = Simulator(reservoir=10.0).step()
+    collection.aggregate.return_value = readings
+    response = client.get("/api/readings/latest")
+    assert response.status_code == 200
+    assert len(response.json()) == 10
+
+    saved = {row["sensor_id"]: row for row in response.json()}
+    for sensor, unit in (("S05", "un"), ("S07", "kW"), ("S08", "%"), ("S10", "%")):
+        assert saved[sensor]["unit"] == unit
+        collection.find.return_value.sort.return_value.limit.return_value = [
+            next(row for row in readings if row["sensor_id"] == sensor)
+        ]
+        response = client.get("/api/readings", params={"sensor": sensor})
+        assert response.status_code == 200
+        assert response.json() == [saved[sensor]]
+        collection.find.assert_called_with({"sensor_id": sensor}, {"_id": 0})
+
+    assert saved["S10"]["alert_level"] == "ATENÇÃO"
 
 
 def test_alerts_exclude_normal_by_default(api_client):

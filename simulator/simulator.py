@@ -19,8 +19,12 @@ UNITS = {
     "S02": "bar",
     "S03": "RMS",
     "S04": None,
+    "S05": "un",
     "S06": None,
+    "S07": "kW",
+    "S08": "%",
     "S09": "RPM",
+    "S10": "%",
 }
 
 
@@ -33,6 +37,7 @@ def alert_level(sensor_id, value):
         (sensor_id == "S01" and value > 850)
         or (sensor_id == "S04" and value == "FALHA")
         or (sensor_id == "S09" and value > 3200)
+        or (sensor_id == "S10" and value < 15)
     ):
         return "ATENÇÃO"
     return "NORMAL"
@@ -48,6 +53,27 @@ class Simulator:
     temperature: float = 300.0
     pressure: float = 100.0
     rotation: int = 1400
+    pieces: int = 0
+    power: float = 35.0
+    humidity: float = 60.0
+    reservoir: float = 70.0
+
+    def update_additional_sensors(self):
+        target_power = 12.0
+        if self.status == "OPERANDO":
+            target_power = 20.0 + 130.0 * self.rotation / 3600
+            if self.rotation > 0:
+                self.pieces += (self.rotation + 1199) // 1200
+            self.reservoir = clamp(self.reservoir - 0.8 * self.rotation / 3600, 0.0, 100.0)
+        elif self.status == "AGUARDANDO":
+            self.reservoir = min(100.0, self.reservoir + 1.5)
+
+        self.power = clamp(
+            self.power + 0.15 * (target_power - self.power) + random.uniform(-0.4, 0.4),
+            10.0,
+            150.0,
+        )
+        self.humidity = clamp(self.humidity + random.uniform(-0.35, 0.35), 30.0, 90.0)
 
     def step(self, scenario=None):
         if random.random() < 0.04:
@@ -76,13 +102,18 @@ class Simulator:
         temperature = self.temperature
         if scenario == "overheat":
             temperature = max(temperature, 900.0)
+        self.update_additional_sensors()
         values = {
             "S01": round(temperature, 2),
             "S02": round(self.pressure, 2),
             "S03": vibration,
             "S04": self.status,
+            "S05": self.pieces,
             "S06": not (scenario == "safety-breach" or self.status == "FALHA"),
+            "S07": round(self.power, 2),
+            "S08": round(self.humidity, 2),
             "S09": self.rotation,
+            "S10": round(self.reservoir, 2),
         }
         timestamp = datetime.now(timezone.utc)
         return [
@@ -98,7 +129,7 @@ class Simulator:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Simula a telemetria de seis sensores.")
+    parser = argparse.ArgumentParser(description="Simula a telemetria de dez sensores.")
     parser.add_argument("--scenario", choices=("overheat", "safety-breach"))
     parser.add_argument("--once", action="store_true", help="Gera um ciclo e encerra.")
     parser.add_argument("--persist", action="store_true", help="Grava as leituras no MongoDB.")
