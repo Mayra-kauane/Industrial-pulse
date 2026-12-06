@@ -126,6 +126,10 @@ python -m venv .venv
 
 No Linux ou WSL, use `python3 -m venv .venv` e substitua `.\.venv\Scripts\python.exe` por `.venv/bin/python`. A suíte cobre regras de alerta, estados, persistência, filtros da API e tratamento de falhas. Os testes usam dublês do MongoDB. A demonstração com Docker verifica a integração com o banco real.
 
+## Integração contínua
+
+O workflow [CI](.github/workflows/ci.yml) roda a cada push em uma branch e em pull requests. Ele executa os testes com Python 3.12, compila o frontend com Node.js 24 e verifica a configuração e a compilação dos serviços Docker. Os resultados ficam na aba **Actions** do GitHub.
+
 ## Limitações conhecidas
 
 - O sistema tem finalidade demonstrativa e usa dados simulados. O painel é destinado a monitoramento.
