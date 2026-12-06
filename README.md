@@ -1,6 +1,6 @@
 # Industrial Pulse
 
-Painel de telemetria industrial para acompanhar o estado de uma linha de produção simulada. Operadores e engenheiros podem ver a última leitura de seis sensores, identificar condições de alerta e investigar o histórico por sensor, período e nível de alerta.
+Painel de telemetria industrial para acompanhar o estado de uma linha de produção simulada. Operadores e engenheiros podem ver a última leitura de dez sensores, identificar condições de alerta e investigar o histórico por sensor, período e nível de alerta.
 
 ## Pré-requisitos
 
@@ -39,7 +39,7 @@ wsl -d Ubuntu-24.04 -- docker compose up --build
 
 | O que abrir | Endereço | Resultado esperado |
 | --- | --- | --- |
-| Frontend | [localhost:8080](http://localhost:8080/) | Painel com os seis sensores e o histórico. |
+| Frontend | [localhost:8080](http://localhost:8080/) | Painel com os dez sensores e o histórico. |
 | Backend | [localhost:8080/api/health](http://localhost:8080/api/health) | `{"api":"ok","mongodb":"ok"}` |
 | Swagger | [localhost:8080/docs](http://localhost:8080/docs) | Interface para testar as rotas da API. |
 
@@ -64,7 +64,7 @@ O arquivo `docker-compose.yml` conecta os quatro serviços. Dentro da rede Docke
 - **Um documento por sensor e por ciclo.** A coleção `readings` armazena `sensor_id`, `value`, `unit`, `timestamp` em UTC e `alert_level`. Isso permite filtrar por sensor e período e guardar valores numéricos, textos, booleanos e listas na mesma coleção.
 - **Variação gradual e estados válidos.** O simulador usa o valor anterior como ponto de partida, relaciona a rotação à temperatura e à vibração e zera a rotação em falha ou manutenção.
 - **Regras de alerta centralizadas.** O simulador classifica a leitura antes de gravá-la. A API consulta essa classificação e o painel a apresenta com cor e texto.
-- **Polling a cada três segundos.** O React consulta o FastAPI periodicamente. Na indisponibilidade, mantém a última resposta bem-sucedida visível, sinaliza a falha e tenta novamente.
+- **Atualização por SSE com polling de contingência.** Cada aba abre uma conexão de eventos com o FastAPI. Um novo lote sinaliza ao painel que deve consultar os cartões, o histórico e a tabela com os filtros atuais. Se o stream cair, a aba volta a consultar a API a cada três segundos enquanto tenta reconectar. Na indisponibilidade do banco, preserva a última resposta bem-sucedida e mostra o aviso.
 
 ### Sensores e alertas
 
@@ -74,10 +74,16 @@ O arquivo `docker-compose.yml` conecta os quatro serviços. Dentro da rede Docke
 | S02 | Pressão | 0 a 250 bar | **CRÍTICO** acima de 200 bar. |
 | S03 | Vibração | Lista de três números em RMS | Informativo. |
 | S04 | Status da máquina | OPERANDO, AGUARDANDO, MANUTENÇÃO ou FALHA | **ATENÇÃO** em FALHA. |
+| S05 | Contador de peças | Inteiro acumulado por execução do simulador | Informativo. |
 | S06 | Barreira de segurança | Booleano | **CRÍTICO** quando desligada. |
+| S07 | Consumo elétrico | Potência instantânea de 10 a 150 kW | Informativo. |
+| S08 | Umidade | 30% a 90% | Informativo. |
 | S09 | Rotação | Inteiro de 0 a 3.600 RPM | **ATENÇÃO** acima de 3.200 RPM. |
+| S10 | Nível do reservatório | 0% a 100% | **ATENÇÃO** abaixo de 15%. |
 
 Quando nenhuma regra é acionada, a leitura fica em **NORMAL**. Os limites numéricos são estritos.
+
+O contador começa em zero a cada execução e acumula de uma a três peças por ciclo em operação, conforme a rotação. A potência acompanha a rotação e cai suavemente quando a máquina deixa de operar. A umidade varia em passos pequenos. O reservatório baixa durante a operação e é reabastecido de forma simulada em `AGUARDANDO`.
 
 ### API
 
@@ -85,10 +91,16 @@ Quando nenhuma regra é acionada, a leitura fica em **NORMAL**. Os limites numé
 | --- | --- |
 | `GET /api/readings` | Histórico em ordem da leitura mais recente. Aceita `sensor`, `from`, `to`, `level` e `limit`. |
 | `GET /api/readings/latest` | Última leitura disponível de cada sensor. |
+| `GET /api/readings/stream` | Stream SSE do lote mais recente. Emite `readings` quando há dados novos e `unavailable` se perder a conexão com o MongoDB. |
+| `GET /api/readings/aggregate` | Média, mínimo, máximo e contagem por minuto em UTC. Aceita `sensor` (obrigatório), `from`, `to` e `limit` (padrão 60 minutos com leituras). |
 | `GET /api/alerts` | Leituras em **ATENÇÃO** ou **CRÍTICO**. Aceita `sensor`, `level`, `from`, `to` e `limit`. |
 | `GET /api/health` | Estado da API e da conexão com o MongoDB. |
 
 Use datas em ISO 8601 com fuso horário, como `2026-12-06T00:00:00Z`. O período inclui as duas extremidades. `limit` vai de 1 a 1000, com padrão 100. Filtros inválidos retornam HTTP 422 e indisponibilidade do MongoDB retorna HTTP 503.
+
+Em uma conexão SSE já aberta, a indisponibilidade é comunicada por evento. No terminal, `curl -N http://localhost:8080/api/readings/stream` permite observar os lotes. O backend verifica o MongoDB a cada dois segundos por conexão e o Nginx encaminha cada evento sem acumular a resposta.
+
+A agregação aceita S01, S02, S07, S08, S09 e S10. Ela retorna os minutos mais recentes primeiro. Cada grupo usa somente as leituras dentro do período solicitado. No gráfico de temperatura, alterne entre **Leituras individuais** e **Média por minuto**. A média inclui o minuto em andamento e pode mudar à medida que chegam novas leituras.
 
 ## Demonstração
 
@@ -117,8 +129,13 @@ python -m venv .venv
 
 No Linux ou WSL, use `python3 -m venv .venv` e substitua `.\.venv\Scripts\python.exe` por `.venv/bin/python`. A suíte cobre regras de alerta, estados, persistência, filtros da API e tratamento de falhas. Os testes usam dublês do MongoDB. A demonstração com Docker verifica a integração com o banco real.
 
+## Integração contínua
+
+O workflow [CI](.github/workflows/ci.yml) roda a cada push em uma branch e em pull requests. Ele executa os testes com Python 3.12, compila o frontend com Node.js 24 e verifica a configuração e a compilação dos serviços Docker. Os resultados ficam na aba **Actions** do GitHub.
+
 ## Limitações conhecidas
 
 - O sistema tem finalidade demonstrativa e usa dados simulados. O painel é destinado a monitoramento.
 - Durante uma queda do MongoDB, os lotes que falharem podem deixar lacunas no histórico. O simulador tenta gravar o ciclo seguinte.
-- A tabela consulta até 100 leituras por filtro, e o gráfico mostra até 30 leituras recentes de temperatura.
+- O SSE transmite o lote mais recente. Os endpoints de histórico permitem consultar as leituras armazenadas durante a desconexão de uma aba.
+- A tabela consulta até 100 leituras por filtro. O gráfico mostra até 30 leituras individuais ou 30 médias recentes de temperatura.

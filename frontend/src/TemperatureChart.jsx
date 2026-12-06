@@ -10,9 +10,10 @@ import {
 } from "recharts";
 import { formatTime, formatTimestamp, formatValue } from "./telemetry";
 
-export default function TemperatureChart({ history }) {
-  const points = history
-    .map((row) => ({ time: Date.parse(row.timestamp), value: row.value }))
+export default function TemperatureChart({ history, mode, onChange, hasError }) {
+  const isAverage = mode === "minute";
+  const points = (history ?? [])
+    .map((row) => ({ time: Date.parse(row.timestamp), value: isAverage ? row.average : row.value }))
     .reverse();
   const tickStep = Math.max(1, Math.ceil(points.length / 6));
   const ticks = points.filter((_, index) => index % tickStep === 0).map((point) => point.time);
@@ -22,43 +23,51 @@ export default function TemperatureChart({ history }) {
       <div className="panel-header">
         <div>
           <h2 id="chart-title">Histórico de temperatura</h2>
-          <p>Até 30 leituras recentes do sensor S01</p>
+          <p>{isAverage ? "Até 30 minutos com leituras do sensor S01" : "Até 30 leituras recentes do sensor S01"}</p>
         </div>
         <span className="chart-key">Alerta acima de 850 °C</span>
+      </div>
+      <div className="chart-modes" role="group" aria-label="Visualização do histórico de temperatura">
+        <button type="button" aria-pressed={!isAverage} onClick={() => onChange("raw")}>Leituras individuais</button>
+        <button type="button" aria-pressed={isAverage} onClick={() => onChange("minute")}>Média por minuto</button>
       </div>
       {points.length ? (
         <div className="chart">
           <ResponsiveContainer width="100%" height="100%" minWidth={0}>
             <LineChart data={points} margin={{ top: 12, right: 16, bottom: 6, left: 0 }}>
-              <CartesianGrid vertical={false} stroke="#e6edf2" />
+              <CartesianGrid vertical={false} stroke="#34485a" />
               <XAxis
                 dataKey="time"
                 type="number"
                 domain={["dataMin", "dataMax"]}
                 ticks={ticks}
                 tickFormatter={formatTime}
-                tick={{ fill: "#53677a", fontSize: 12 }}
+                tick={{ fill: "#aabccc", fontSize: 12 }}
                 minTickGap={35}
                 axisLine={false}
                 tickLine={false}
               />
               <YAxis
                 domain={[0, 1000]}
-                ticks={[0, 250, 500, 750, 1000]}
+                ticks={[0, 250, 500, 850, 1000]}
                 unit=" °C"
-                tick={{ fill: "#53677a", fontSize: 12 }}
+                tick={{ fill: "#aabccc", fontSize: 12 }}
                 axisLine={false}
                 tickLine={false}
                 width={67}
               />
-              <ReferenceLine y={850} stroke="#a35b0c" strokeDasharray="6 5" />
-              <Tooltip labelFormatter={formatTimestamp} formatter={(value) => [`${formatValue(value)} °C`, "Temperatura"]} />
+              <ReferenceLine y={850} stroke="#ffc65a" strokeDasharray="6 5" />
+              <Tooltip
+                contentStyle={{ background: "#213142", borderColor: "#526779", color: "#eef4fa" }}
+                labelFormatter={formatTimestamp}
+                formatter={(value) => [`${formatValue(value)} °C`, isAverage ? "Média do minuto" : "Temperatura"]}
+              />
               <Line
                 type="linear"
                 dataKey="value"
-                stroke="#007c71"
+                stroke="#58ccf5"
                 strokeWidth={2.5}
-                dot={{ r: 2.5, fill: "#007c71", strokeWidth: 0 }}
+                dot={{ r: 2.5, fill: "#58ccf5", strokeWidth: 0 }}
                 activeDot={{ r: 5 }}
                 isAnimationActive={false}
               />
@@ -66,7 +75,13 @@ export default function TemperatureChart({ history }) {
           </ResponsiveContainer>
         </div>
       ) : (
-        <p className="empty chart-empty">Aguardando leituras de temperatura.</p>
+        <p className="empty chart-empty" role="status">
+          {history === null && hasError
+            ? "Histórico indisponível até a conexão voltar."
+            : history === null
+              ? "Carregando histórico…"
+              : "Sem leituras de temperatura no período."}
+        </p>
       )}
     </section>
   );

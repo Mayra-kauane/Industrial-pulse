@@ -1,3 +1,5 @@
+import asyncio
+import json
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -9,11 +11,14 @@ from pydantic import AwareDatetime, BaseModel
 from pymongo import MongoClient
 from pymongo.collection import Collection
 from pymongo.errors import PyMongoError
+from starlette.concurrency import run_in_threadpool
+from starlette.responses import StreamingResponse
 
 
-Sensor = Literal["S01", "S02", "S03", "S04", "S06", "S09"]
+Sensor = Literal["S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10"]
 AlertLevel = Literal["NORMAL", "ATENÇÃO", "CRÍTICO"]
 ViolationLevel = Literal["ATENÇÃO", "CRÍTICO"]
+AggregateSensor = Literal["S01", "S02", "S07", "S08", "S09", "S10"]
 NEWEST_FIRST = [("timestamp", -1), ("_id", -1)]
 
 
@@ -28,6 +33,14 @@ class Reading(BaseModel):
 class Health(BaseModel):
     api: Literal["ok"] = "ok"
     mongodb: Literal["ok"] = "ok"
+
+
+class MinuteReading(BaseModel):
+    timestamp: datetime
+    average: float
+    minimum: float
+    maximum: float
+    count: int
 
 
 @asynccontextmanager
@@ -107,6 +120,80 @@ def latest_readings(collection: Readings):
         {"$sort": {"_id": 1}},
         {"$replaceWith": "$reading"},
         {"$project": {"_id": 0}},
+    ]
+    return list(collection.aggregate(pipeline))
+
+
+async def reading_events(collection):
+    last_id = None
+    needs_snapshot = True
+    unavailable = False
+    yield "retry: 3000\n\n"
+
+    while True:
+        try:
+            newest = await run_in_threadpool(
+                collection.find_one, {}, {"timestamp": 1}, sort=NEWEST_FIRST
+            )
+            revision = newest["_id"] if newest else None
+            if needs_snapshot or revision != last_id:
+                rows = await run_in_threadpool(
+                    lambda: list(collection.find({"timestamp": newest["timestamp"]}, {"_id": 0}))
+                ) if newest else []
+                payload = [Reading.model_validate(row).model_dump(mode="json") for row in rows]
+                yield f"event: readings\ndata: {json.dumps(payload)}\n\n"
+                last_id = revision
+                needs_snapshot = False
+            else:
+                yield ": heartbeat\n\n"
+            unavailable = False
+        except PyMongoError:
+            yield (
+                ": heartbeat\n\n" if unavailable
+                else 'event: unavailable\ndata: {"mongodb":"unavailable"}\n\n'
+            )
+            unavailable = True
+            needs_snapshot = True
+        await asyncio.sleep(2)
+
+
+@app.get(
+    "/api/readings/stream",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/event-stream": {}}}},
+)
+def stream_readings(collection: Readings):
+    return StreamingResponse(
+        reading_events(collection),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.get("/api/readings/aggregate", response_model=list[MinuteReading])
+def aggregate_readings(
+    collection: Readings,
+    sensor: AggregateSensor,
+    start: Start = None,
+    end: End = None,
+    limit: Limit = 60,
+):
+    filters = reading_filter(sensor, start, end)
+    filters["$expr"] = {"$isNumber": "$value"}
+    pipeline = [
+        {"$match": filters},
+        {
+            "$group": {
+                "_id": {"$dateTrunc": {"date": "$timestamp", "unit": "minute", "timezone": "UTC"}},
+                "average": {"$avg": "$value"},
+                "minimum": {"$min": "$value"},
+                "maximum": {"$max": "$value"},
+                "count": {"$sum": 1},
+            }
+        },
+        {"$sort": {"_id": -1}},
+        {"$limit": limit},
+        {"$project": {"_id": 0, "timestamp": "$_id", "average": 1, "minimum": 1, "maximum": 1, "count": 1}},
     ]
     return list(collection.aggregate(pipeline))
 
