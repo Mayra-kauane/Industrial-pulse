@@ -11,7 +11,7 @@ from pymongo.collection import Collection
 from pymongo.errors import PyMongoError
 
 
-Sensor = Literal["S01", "S02", "S03", "S04", "S06", "S09"]
+Sensor = Literal["S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10"]
 AlertLevel = Literal["NORMAL", "ATENÇÃO", "CRÍTICO"]
 ViolationLevel = Literal["ATENÇÃO", "CRÍTICO"]
 NEWEST_FIRST = [("timestamp", -1), ("_id", -1)]

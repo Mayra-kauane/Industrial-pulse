@@ -44,7 +44,7 @@ h1 { font-size: clamp(1.7rem, 3vw, 2.2rem); letter-spacing: -.035em; line-height
 .section-title { font-size: 1rem; margin-bottom: 10px; }
 .loading { margin-bottom: 8px; }
 
-.sensor-grid { display: grid; gap: 12px; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.sensor-grid { display: grid; gap: 12px; grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .sensor-card {
   --accent: #728395;
   display: grid;

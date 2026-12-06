@@ -1,6 +1,6 @@
 # Industrial Pulse
 
-Painel de telemetria industrial para acompanhar o estado de uma linha de produção simulada. Operadores e engenheiros podem ver a última leitura de seis sensores, identificar condições de alerta e investigar o histórico por sensor, período e nível de alerta.
+Painel de telemetria industrial para acompanhar o estado de uma linha de produção simulada. Operadores e engenheiros podem ver a última leitura de dez sensores, identificar condições de alerta e investigar o histórico por sensor, período e nível de alerta.
 
 ## Pré-requisitos
 
@@ -39,7 +39,7 @@ wsl -d Ubuntu-24.04 -- docker compose up --build
 
 | O que abrir | Endereço | Resultado esperado |
 | --- | --- | --- |
-| Frontend | [localhost:8080](http://localhost:8080/) | Painel com os seis sensores e o histórico. |
+| Frontend | [localhost:8080](http://localhost:8080/) | Painel com os dez sensores e o histórico. |
 | Backend | [localhost:8080/api/health](http://localhost:8080/api/health) | `{"api":"ok","mongodb":"ok"}` |
 | Swagger | [localhost:8080/docs](http://localhost:8080/docs) | Interface para testar as rotas da API. |
 
@@ -74,10 +74,16 @@ O arquivo `docker-compose.yml` conecta os quatro serviços. Dentro da rede Docke
 | S02 | Pressão | 0 a 250 bar | **CRÍTICO** acima de 200 bar. |
 | S03 | Vibração | Lista de três números em RMS | Informativo. |
 | S04 | Status da máquina | OPERANDO, AGUARDANDO, MANUTENÇÃO ou FALHA | **ATENÇÃO** em FALHA. |
+| S05 | Contador de peças | Inteiro acumulado por execução do simulador | Informativo. |
 | S06 | Barreira de segurança | Booleano | **CRÍTICO** quando desligada. |
+| S07 | Consumo elétrico | Potência instantânea de 10 a 150 kW | Informativo. |
+| S08 | Umidade | 30% a 90% | Informativo. |
 | S09 | Rotação | Inteiro de 0 a 3.600 RPM | **ATENÇÃO** acima de 3.200 RPM. |
+| S10 | Nível do reservatório | 0% a 100% | **ATENÇÃO** abaixo de 15%. |
 
 Quando nenhuma regra é acionada, a leitura fica em **NORMAL**. Os limites numéricos são estritos.
+
+O contador começa em zero a cada execução e acumula de uma a três peças por ciclo em operação, conforme a rotação. A potência acompanha a rotação e cai suavemente quando a máquina deixa de operar. A umidade varia em passos pequenos. O reservatório baixa durante a operação e é reabastecido de forma simulada em `AGUARDANDO`.
 
 ### API
 
