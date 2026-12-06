@@ -113,6 +113,10 @@ meter::-moz-meter-bar { background: var(--sensor-color); border-radius: 8px; }
 .panel-header h2 { font-size: 1.08rem; margin-bottom: 4px; }
 .chart-key { display: inline-flex; align-items: center; gap: 7px; color: var(--warning); font-size: .75rem; }
 .chart-key::before { content: ""; width: 18px; border-top: 2px dashed var(--warning); }
+.chart-modes { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 18px 10px; }
+.chart-modes button { padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); background: #14212e; font-size: .82rem; }
+.chart-modes button:hover { color: #eef4fa; }
+.chart-modes button[aria-pressed="true"] { background: #233b4e; color: #a4e6fc; border-color: #54798f; }
 .chart { height: 245px; padding: 0 12px 10px 3px; }
 .chart-empty { display: grid; min-height: 245px; place-items: center; }
 .row-count { background: var(--surface-raised); padding: 5px 9px; border-radius: 5px; font-size: .78rem; color: #d3e1ea; }

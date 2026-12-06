@@ -143,6 +143,41 @@ def test_alerts_accept_sensor_level_and_inclusive_period_together(api_client):
     )
 
 
+def test_minute_aggregation_pipeline_and_response(api_client):
+    client, collection = api_client
+    minute = datetime(2026, 12, 5, 18, tzinfo=timezone.utc)
+    collection.aggregate.return_value = [
+        {"timestamp": minute, "average": 710.0, "minimum": 700.0, "maximum": 720.0, "count": 3}
+    ]
+    response = client.get(
+        "/api/readings/aggregate",
+        params={"sensor": "S01", "from": minute.isoformat(), "to": minute.isoformat(), "limit": 2},
+    )
+
+    assert response.status_code == 200
+    result = response.json()[0]
+    assert datetime.fromisoformat(result.pop("timestamp")) == minute
+    assert result == {"average": 710.0, "minimum": 700.0, "maximum": 720.0, "count": 3}
+    pipeline = collection.aggregate.call_args.args[0]
+    assert pipeline[0] == {"$match": {
+        "sensor_id": "S01",
+        "timestamp": {"$gte": minute, "$lte": minute},
+        "$expr": {"$isNumber": "$value"},
+    }}
+    group = pipeline[1]["$group"]
+    assert group["_id"] == {"$dateTrunc": {"date": "$timestamp", "unit": "minute", "timezone": "UTC"}}
+    assert group["average"] == {"$avg": "$value"}
+    assert pipeline[2:4] == [{"$sort": {"_id": -1}}, {"$limit": 2}]
+
+
+def test_minute_aggregation_returns_empty_list(api_client):
+    client, collection = api_client
+    collection.aggregate.return_value = []
+    response = client.get("/api/readings/aggregate", params={"sensor": "S10"})
+    assert response.status_code == 200
+    assert response.json() == []
+
+
 @pytest.mark.parametrize(
     ("path", "params"),
     [
@@ -153,12 +188,26 @@ def test_alerts_accept_sensor_level_and_inclusive_period_together(api_client):
         ("/api/readings", {"from": "2026-12-06T00:00:00"}),
         ("/api/readings", {"from": "2026-12-06T00:00:00Z", "to": "2026-12-05T00:00:00Z"}),
         ("/api/alerts", {"level": "NORMAL"}),
+        ("/api/readings/aggregate", {}),
+        ("/api/readings/aggregate", {"sensor": "S03"}),
+        ("/api/readings/aggregate", {"sensor": "S04"}),
+        ("/api/readings/aggregate", {"sensor": "S05"}),
+        ("/api/readings/aggregate", {"sensor": "S06"}),
+        ("/api/readings/aggregate", {"sensor": "S01", "from": "2026-12-06T00:00:00Z", "to": "2026-12-05T00:00:00Z"}),
     ],
 )
 def test_invalid_parameters(api_client, path, params):
     client, collection = api_client
     assert client.get(path, params=params).status_code == 422
     collection.find.assert_not_called()
+    collection.aggregate.assert_not_called()
+
+
+def test_minute_aggregation_reports_database_outage(api_client):
+    client, collection = api_client
+    collection.aggregate.side_effect = ServerSelectionTimeoutError()
+    response = client.get("/api/readings/aggregate", params={"sensor": "S01"})
+    assert response.status_code == 503
 
 
 def test_health_reports_recovery(api_client):
