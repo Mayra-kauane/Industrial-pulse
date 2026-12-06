@@ -1,157 +1,124 @@
 # Industrial Pulse
 
-Painel web para acompanhar a telemetria simulada de uma linha de produção.
+Painel de telemetria industrial para acompanhar o estado de uma linha de produção simulada. Operadores e engenheiros podem ver a última leitura de seis sensores, identificar condições de alerta e investigar o histórico por sensor, período e nível de alerta.
 
-Fluxo de dados: simulador Python, MongoDB, API FastAPI e painel React.
+## Pré-requisitos
 
-## Rodar o frontend e o backend com Docker no Windows
+- Git para clonar o repositório.
+- Docker em execução com o plugin Docker Compose.
+- Navegador e porta local `8080` disponível.
 
-### 1. Suba o projeto no PowerShell
+O Docker instala as dependências do frontend e do backend durante a compilação. A configuração padrão funciona diretamente após o clone.
 
-Abra o **PowerShell** e execute os dois comandos abaixo. Se você salvou o projeto em outra pasta, ajuste o caminho da primeira linha. Use a pasta que contém o arquivo `docker-compose.yml`.
+## Instalação
+
+Abra um terminal na pasta onde quer salvar o projeto e execute:
+
+```sh
+git clone https://github.com/Mayra-kauane/Industrial-pulse.git
+cd Industrial-pulse
+```
+
+Se já tiver uma cópia, abra a pasta que contém o arquivo `docker-compose.yml`.
+
+## Execução
+
+No terminal em que o comando `docker` está disponível, rode:
+
+```sh
+docker compose up --build
+```
+
+Se o Docker estiver instalado no **Ubuntu 24.04 via WSL**, rode este comando no PowerShell, na pasta do projeto:
 
 ```powershell
-cd "$env:USERPROFILE\industrial-pulse"
 wsl -d Ubuntu-24.04 -- docker compose up --build
 ```
 
-O segundo comando inicia **o frontend React, o backend FastAPI, o MongoDB e o simulador** na mesma execução. Deixe esse PowerShell aberto enquanto usa o projeto. A primeira execução pode demorar enquanto o Docker baixa e compila as imagens.
+**Escolha um dos comandos acima.** Ele sobe o frontend React, o backend FastAPI, o banco MongoDB e o simulador. Deixe o terminal aberto. Na primeira execução, aguarde o download e a compilação das imagens.
 
-### 2. Abra o painel e confira a API no Brave
-
-| Quero acessar | Endereço | O que devo ver |
+| O que abrir | Endereço | Resultado esperado |
 | --- | --- | --- |
-| **Frontend** | [http://localhost:8080/](http://localhost:8080/) | Painel com os seis sensores e as leituras atualizando. |
-| **Backend** | [http://localhost:8080/api/health](http://localhost:8080/api/health) | A resposta `{"api":"ok","mongodb":"ok"}`. |
-| **Swagger do backend** | [http://localhost:8080/docs](http://localhost:8080/docs) | Documentação interativa para testar os endpoints. |
+| Frontend | [localhost:8080](http://localhost:8080/) | Painel com os seis sensores e o histórico. |
+| Backend | [localhost:8080/api/health](http://localhost:8080/api/health) | `{"api":"ok","mongodb":"ok"}` |
+| Swagger | [localhost:8080/docs](http://localhost:8080/docs) | Interface para testar as rotas da API. |
 
-O frontend chama o backend pelo mesmo endereço, usando as rotas que começam com `/api/`. O Nginx encaminha essas chamadas ao FastAPI dentro do Docker.
+Os cartões são preenchidos quando o simulador grava o primeiro lote. Para parar o projeto, pressione **Ctrl+C** no terminal do Compose. Os dados ficam no volume Docker. Caso a porta padrão esteja ocupada, defina `DASHBOARD_PORT=8081` em um arquivo `.env` na raiz e use `http://localhost:8081`.
 
-### 3. Pare quando terminar
+## Arquitetura
 
-Volte ao PowerShell em que o Compose está rodando e pressione **Ctrl+C**. Para subir de novo, repita o passo 1. O MongoDB mantém as leituras num volume Docker.
+**Simulador Python → MongoDB → API FastAPI → painel React**
 
-No Linux ou no terminal do Ubuntu (WSL), rode apenas `docker compose up --build` na raiz do projeto. Você precisa de Docker e Docker Compose. O Compose já liga os quatro serviços.
+| Pasta | Responsabilidade |
+| --- | --- |
+| `simulator/` | Gera leituras a cada dois segundos, calcula alertas e grava no banco com PyMongo. |
+| `mongodb/` | Usa a imagem oficial do MongoDB. Os dados ficam no volume `mongo-data`. |
+| `api/` | Consulta as leituras, valida os parâmetros com Pydantic e oferece a documentação OpenAPI. |
+| `frontend/` | Exibe cartões, medidores, gráfico e tabela. O Vite compila o React, e o Nginx serve o painel e encaminha as chamadas de API. |
+| `tests/` | Testa o simulador, a persistência e os endpoints com Pytest. |
 
-## Inspecionar a aplicação com Docker
+O arquivo `docker-compose.yml` conecta os quatro serviços. Dentro da rede Docker, o backend e o simulador acessam o banco pelo nome `mongodb`. No navegador, o frontend e as rotas da API usam a mesma porta.
 
-- **Estado dos serviços:** em outro PowerShell na raiz, rode `wsl -d Ubuntu-24.04 -- docker compose ps`.
-- **Leituras do Compose:** rode `wsl -d Ubuntu-24.04 -- docker compose exec mongodb mongosh industrial_pulse` e, no shell do MongoDB, execute `db.readings.find().limit(6)`.
+## Decisões relevantes
 
-Se a porta 8080 estiver ocupada, defina `DASHBOARD_PORT=8081` no `.env`, suba novamente e abra `http://localhost:8081`.
+- **Um documento por sensor e por ciclo.** A coleção `readings` armazena `sensor_id`, `value`, `unit`, `timestamp` em UTC e `alert_level`. Isso permite filtrar por sensor e período e guardar valores numéricos, textos, booleanos e listas na mesma coleção.
+- **Variação gradual e estados válidos.** O simulador usa o valor anterior como ponto de partida, relaciona a rotação à temperatura e à vibração e zera a rotação em falha ou manutenção.
+- **Regras de alerta centralizadas.** O simulador classifica a leitura antes de gravá-la. A API consulta essa classificação e o painel a apresenta com cor e texto.
+- **Polling a cada três segundos.** O React consulta o FastAPI periodicamente. Na indisponibilidade, mantém a última resposta bem-sucedida visível, sinaliza a falha e tenta novamente.
 
-<details>
-<summary>Demonstração de alerta e recuperação</summary>
+### Sensores e alertas
 
-Execute os comandos abaixo em outro terminal Ubuntu (WSL), na raiz do projeto, enquanto o Compose estiver rodando.
+| ID | Sensor | Valores | Regra |
+| --- | --- | --- | --- |
+| S01 | Temperatura | 20 a 1.000 °C | **ATENÇÃO** acima de 850 °C. |
+| S02 | Pressão | 0 a 250 bar | **CRÍTICO** acima de 200 bar. |
+| S03 | Vibração | Lista de três números em RMS | Informativo. |
+| S04 | Status da máquina | OPERANDO, AGUARDANDO, MANUTENÇÃO ou FALHA | **ATENÇÃO** em FALHA. |
+| S06 | Barreira de segurança | Booleano | **CRÍTICO** quando desligada. |
+| S09 | Rotação | Inteiro de 0 a 3.600 RPM | **ATENÇÃO** acima de 3.200 RPM. |
+
+Quando nenhuma regra é acionada, a leitura fica em **NORMAL**. Os limites numéricos são estritos.
+
+### API
+
+| Rota | Resultado e filtros |
+| --- | --- |
+| `GET /api/readings` | Histórico em ordem da leitura mais recente. Aceita `sensor`, `from`, `to`, `level` e `limit`. |
+| `GET /api/readings/latest` | Última leitura disponível de cada sensor. |
+| `GET /api/alerts` | Leituras em **ATENÇÃO** ou **CRÍTICO**. Aceita `sensor`, `level`, `from`, `to` e `limit`. |
+| `GET /api/health` | Estado da API e da conexão com o MongoDB. |
+
+Use datas em ISO 8601 com fuso horário, como `2026-12-06T00:00:00Z`. O período inclui as duas extremidades. `limit` vai de 1 a 1000, com padrão 100. Filtros inválidos retornam HTTP 422 e indisponibilidade do MongoDB retorna HTTP 503.
+
+## Demonstração
+
+Com os serviços ativos, abra o painel e veja se os cartões e a tabela atualizam. Aplique filtros por sensor, período e nível de alerta. Em outro terminal, na pasta do projeto, `docker compose ps` lista os contêineres. Para consultar o banco, rode `docker compose exec mongodb mongosh industrial_pulse` e depois `db.readings.find().limit(6)`.
+
+**Forçar um alerta.** Execute no terminal com Docker. Pare a simulação contínua para que a leitura de demonstração permaneça nos cartões.
 
 ```sh
 docker compose stop simulator
 docker compose run --rm simulator python -m simulator.simulator --persist --scenario overheat --once
 ```
 
-Confira o alerta de temperatura no painel. Para retomar a simulação contínua, use `docker compose start simulator`. Você também pode trocar `overheat` por `safety-breach` para demonstrar a barreira desligada.
+O cartão de temperatura deve mostrar **900 °C** e **ATENÇÃO**. O cenário `safety-breach` força a barreira desligada e gera **CRÍTICO**. Use `docker compose start simulator` para retomar a simulação contínua.
 
-```sh
-docker compose stop mongodb
-# Observe o aviso de indisponibilidade no painel antes de religar o banco.
-docker compose start mongodb
-```
+**Demonstrar recuperação.** Rode `docker compose stop mongodb` e aguarde o aviso no painel. Depois rode `docker compose start mongodb`. O painel volta a atualizar quando o banco responde, e o simulador retoma a gravação automaticamente.
 
-O painel volta a atualizar sozinho. Os logs do simulador mostram a falha e a retomada da gravação (`docker compose logs simulator`).
+## Testes automatizados
 
-</details>
-
-<details>
-<summary>Desenvolvimento local por serviço, testes e DBeaver</summary>
-
-### Executar o simulador
-
-Com Python 3.12, gere um ciclo com seis leituras no terminal:
-
-```sh
-python -m simulator.simulator --once
-```
-
-Para gravar continuamente no MongoDB, execute os comandos abaixo na raiz do projeto, com um ambiente virtual Python ativo:
-
-```sh
-python -m pip install -r simulator/requirements.txt
-python -m simulator.simulator --persist
-```
-
-O simulador usa `MONGODB_URI` (padrão `mongodb://127.0.0.1:27017`) e `MONGODB_DATABASE` (padrão `industrial_pulse`). Ele grava um documento por sensor na coleção `readings`. O campo `timestamp` é armazenado como data BSON em UTC. Use `--scenario overheat` ou `--scenario safety-breach` para forçar alertas.
-
-Se o banco ficar indisponível, o simulador registra a falha e tenta gravar as leituras do ciclo seguinte. O histórico pode ter lacunas durante a indisponibilidade.
-
-### Inspecionar o MongoDB de desenvolvimento no DBeaver
-
-O MongoDB do Compose fica na rede interna. Para usar o DBeaver com o MongoDB separado de desenvolvimento, rode no terminal do Ubuntu (WSL):
-
-```sh
-docker run -d --name industrial-pulse-mongodb-local \
-  -p 127.0.0.1:27017:27017 \
-  -v industrial-pulse-mongodb-data:/data/db mongo:8.0
-```
-
-Se o contêiner já existir e estiver parado, use `docker start industrial-pulse-mongodb-local`.
-
-No PowerShell, copie `.env.example` para `.env` na primeira configuração. O arquivo `.env` é ignorado pelo Git. Para carregar as configurações e gravar um ciclo de exemplo:
+Para rodar a suíte no PowerShell, com Python 3.12 disponível:
 
 ```powershell
-$config = Get-Content .env -Raw | ConvertFrom-StringData
-$env:MONGODB_URI = $config.MONGODB_URI
-$env:MONGODB_DATABASE = $config.MONGODB_DATABASE
-python -m simulator.simulator --persist --once
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m pytest -q
 ```
 
-No DBeaver, selecione o driver **MongoDB** e preencha o host `127.0.0.1`, a porta `27017` e o banco `industrial_pulse`. Para este contêiner local, selecione autenticação **None**. Depois de **Test Connection**, abra a coleção `readings`. Também é possível acessar a coleção pelo terminal do Ubuntu:
+No Linux ou WSL, use `python3 -m venv .venv` e substitua `.\.venv\Scripts\python.exe` por `.venv/bin/python`. A suíte cobre regras de alerta, estados, persistência, filtros da API e tratamento de falhas. Os testes usam dublês do MongoDB. A demonstração com Docker verifica a integração com o banco real.
 
-```sh
-docker exec -it industrial-pulse-mongodb-local mongosh industrial_pulse
-```
+## Limitações conhecidas
 
-No shell do MongoDB, execute `db.readings.find().limit(6)`.
-
-### Executar a API
-
-Com o MongoDB rodando e as variáveis do `.env` carregadas no PowerShell, execute na raiz do projeto, com o ambiente virtual Python ativo:
-
-```powershell
-python -m pip install -r api/requirements.txt
-python -m uvicorn api.main:app
-```
-
-Abra [o Swagger local](http://127.0.0.1:8000/docs) para testar os endpoints pelo navegador.
-
-| Endpoint | O que retorna |
-| --- | --- |
-| `GET /api/readings` | Histórico do mais recente para o mais antigo. Aceita `sensor`, `from`, `to`, `level` e `limit`. |
-| `GET /api/readings/latest` | Uma leitura por sensor com dados disponíveis. |
-| `GET /api/alerts` | Leituras em atenção ou críticas. Aceita `level`, `sensor`, `from`, `to` e `limit`. |
-| `GET /api/health` | Status da API e da conexão com o MongoDB. |
-
-Use datas ISO 8601 com fuso horário (por exemplo, `2026-12-06T00:00:00Z`). Os limites do período são inclusivos. `limit` vai de 1 a 1000 e o padrão é 100. A API retorna HTTP 422 para filtros inválidos e HTTP 503 durante uma falha no banco. O Swagger permanece acessível durante a falha.
-
-### Executar os testes
-
-```powershell
-python -m pip install -r requirements-dev.txt
-python -m pytest -q
-```
-
-### Executar o painel React
-
-Mantenha o MongoDB, o simulador com `--persist` e a API em execução. Em outro terminal, a partir da raiz do projeto:
-
-```powershell
-cd frontend
-npm.cmd ci
-npm.cmd run dev
-```
-
-Abra o endereço indicado pelo Vite, normalmente `http://localhost:5173`. O Vite encaminha as chamadas de `/api` para `http://127.0.0.1:8000`. Se a API estiver em outro endereço, defina `API_PROXY_TARGET` antes de iniciar o Vite.
-
-O painel consulta as leituras a cada três segundos. A tabela permite aplicar filtros por sensor, nível e período, e ordenar pelos títulos das colunas. Se houver falha de conexão, o painel mantém a última atualização disponível e indica quando o serviço volta a responder. Em `frontend/`, use `npm.cmd run build` para gerar os arquivos estáticos em `dist/`.
-
-</details>
+- O sistema tem finalidade demonstrativa e usa dados simulados. O painel é destinado a monitoramento.
+- Durante uma queda do MongoDB, os lotes que falharem podem deixar lacunas no histórico. O simulador tenta gravar o ciclo seguinte.
+- A tabela consulta até 100 leituras por filtro, e o gráfico mostra até 30 leituras recentes de temperatura.
