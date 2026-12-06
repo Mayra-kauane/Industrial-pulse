@@ -47,7 +47,7 @@ async function fetchReadings(path, signal) {
   return response.json();
 }
 
-export function useTelemetry(query) {
+export function useTelemetry(query, historyMode) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
 
@@ -60,13 +60,20 @@ export function useTelemetry(query) {
       const request = new AbortController();
       const signal = AbortSignal.any([controller.signal, request.signal, AbortSignal.timeout(5000)]);
       try {
+        const historyPath = historyMode === "minute"
+          ? `/api/readings/aggregate?${new URLSearchParams({
+              sensor: "S01",
+              limit: "30",
+              from: new Date(Date.now() - 31 * 60_000).toISOString(),
+            })}`
+          : "/api/readings?sensor=S01&limit=30";
         const [latest, history, rows] = await Promise.all([
           fetchReadings("/api/readings/latest", signal),
-          fetchReadings("/api/readings?sensor=S01&limit=30", signal),
+          fetchReadings(historyPath, signal),
           fetchReadings(`/api/readings?${query}`, signal),
         ]);
         if (controller.signal.aborted) return;
-        setData({ latest, history, rows, query, updatedAt: Date.now() });
+        setData({ latest, history, historyMode, rows, query, updatedAt: Date.now() });
         setError("");
       } catch (failure) {
         if (controller.signal.aborted) return;
@@ -85,7 +92,7 @@ export function useTelemetry(query) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [query]);
+  }, [query, historyMode]);
 
   return { data, error };
 }

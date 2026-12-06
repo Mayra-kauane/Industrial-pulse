@@ -14,6 +14,7 @@ from pymongo.errors import PyMongoError
 Sensor = Literal["S01", "S02", "S03", "S04", "S05", "S06", "S07", "S08", "S09", "S10"]
 AlertLevel = Literal["NORMAL", "ATENÇÃO", "CRÍTICO"]
 ViolationLevel = Literal["ATENÇÃO", "CRÍTICO"]
+AggregateSensor = Literal["S01", "S02", "S07", "S08", "S09", "S10"]
 NEWEST_FIRST = [("timestamp", -1), ("_id", -1)]
 
 
@@ -28,6 +29,14 @@ class Reading(BaseModel):
 class Health(BaseModel):
     api: Literal["ok"] = "ok"
     mongodb: Literal["ok"] = "ok"
+
+
+class MinuteReading(BaseModel):
+    timestamp: datetime
+    average: float
+    minimum: float
+    maximum: float
+    count: int
 
 
 @asynccontextmanager
@@ -107,6 +116,34 @@ def latest_readings(collection: Readings):
         {"$sort": {"_id": 1}},
         {"$replaceWith": "$reading"},
         {"$project": {"_id": 0}},
+    ]
+    return list(collection.aggregate(pipeline))
+
+
+@app.get("/api/readings/aggregate", response_model=list[MinuteReading])
+def aggregate_readings(
+    collection: Readings,
+    sensor: AggregateSensor,
+    start: Start = None,
+    end: End = None,
+    limit: Limit = 60,
+):
+    filters = reading_filter(sensor, start, end)
+    filters["$expr"] = {"$isNumber": "$value"}
+    pipeline = [
+        {"$match": filters},
+        {
+            "$group": {
+                "_id": {"$dateTrunc": {"date": "$timestamp", "unit": "minute", "timezone": "UTC"}},
+                "average": {"$avg": "$value"},
+                "minimum": {"$min": "$value"},
+                "maximum": {"$max": "$value"},
+                "count": {"$sum": 1},
+            }
+        },
+        {"$sort": {"_id": -1}},
+        {"$limit": limit},
+        {"$project": {"_id": 0, "timestamp": "$_id", "average": 1, "minimum": 1, "maximum": 1, "count": 1}},
     ]
     return list(collection.aggregate(pipeline))
 

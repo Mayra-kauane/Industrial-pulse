@@ -91,10 +91,13 @@ O contador começa em zero a cada execução e acumula de uma a três peças por
 | --- | --- |
 | `GET /api/readings` | Histórico em ordem da leitura mais recente. Aceita `sensor`, `from`, `to`, `level` e `limit`. |
 | `GET /api/readings/latest` | Última leitura disponível de cada sensor. |
+| `GET /api/readings/aggregate` | Média, mínimo, máximo e contagem por minuto em UTC. Aceita `sensor` (obrigatório), `from`, `to` e `limit` (padrão 60 minutos com leituras). |
 | `GET /api/alerts` | Leituras em **ATENÇÃO** ou **CRÍTICO**. Aceita `sensor`, `level`, `from`, `to` e `limit`. |
 | `GET /api/health` | Estado da API e da conexão com o MongoDB. |
 
 Use datas em ISO 8601 com fuso horário, como `2026-12-06T00:00:00Z`. O período inclui as duas extremidades. `limit` vai de 1 a 1000, com padrão 100. Filtros inválidos retornam HTTP 422 e indisponibilidade do MongoDB retorna HTTP 503.
+
+A agregação aceita S01, S02, S07, S08, S09 e S10. Ela retorna os minutos mais recentes primeiro. Cada grupo usa somente as leituras dentro do período solicitado. No gráfico de temperatura, alterne entre **Leituras individuais** e **Média por minuto**. A média inclui o minuto em andamento e pode mudar à medida que chegam novas leituras.
 
 ## Demonstração
 
@@ -127,4 +130,4 @@ No Linux ou WSL, use `python3 -m venv .venv` e substitua `.\.venv\Scripts\python
 
 - O sistema tem finalidade demonstrativa e usa dados simulados. O painel é destinado a monitoramento.
 - Durante uma queda do MongoDB, os lotes que falharem podem deixar lacunas no histórico. O simulador tenta gravar o ciclo seguinte.
-- A tabela consulta até 100 leituras por filtro, e o gráfico mostra até 30 leituras recentes de temperatura.
+- A tabela consulta até 100 leituras por filtro. O gráfico mostra até 30 leituras individuais ou 30 médias recentes de temperatura.

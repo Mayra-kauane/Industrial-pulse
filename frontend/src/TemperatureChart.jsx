@@ -10,9 +10,10 @@ import {
 } from "recharts";
 import { formatTime, formatTimestamp, formatValue } from "./telemetry";
 
-export default function TemperatureChart({ history }) {
-  const points = history
-    .map((row) => ({ time: Date.parse(row.timestamp), value: row.value }))
+export default function TemperatureChart({ history, mode, onChange, hasError }) {
+  const isAverage = mode === "minute";
+  const points = (history ?? [])
+    .map((row) => ({ time: Date.parse(row.timestamp), value: isAverage ? row.average : row.value }))
     .reverse();
   const tickStep = Math.max(1, Math.ceil(points.length / 6));
   const ticks = points.filter((_, index) => index % tickStep === 0).map((point) => point.time);
@@ -22,9 +23,13 @@ export default function TemperatureChart({ history }) {
       <div className="panel-header">
         <div>
           <h2 id="chart-title">Histórico de temperatura</h2>
-          <p>Até 30 leituras recentes do sensor S01</p>
+          <p>{isAverage ? "Até 30 minutos com leituras do sensor S01" : "Até 30 leituras recentes do sensor S01"}</p>
         </div>
         <span className="chart-key">Alerta acima de 850 °C</span>
+      </div>
+      <div className="chart-modes" role="group" aria-label="Visualização do histórico de temperatura">
+        <button type="button" aria-pressed={!isAverage} onClick={() => onChange("raw")}>Leituras individuais</button>
+        <button type="button" aria-pressed={isAverage} onClick={() => onChange("minute")}>Média por minuto</button>
       </div>
       {points.length ? (
         <div className="chart">
@@ -55,7 +60,7 @@ export default function TemperatureChart({ history }) {
               <Tooltip
                 contentStyle={{ background: "#213142", borderColor: "#526779", color: "#eef4fa" }}
                 labelFormatter={formatTimestamp}
-                formatter={(value) => [`${formatValue(value)} °C`, "Temperatura"]}
+                formatter={(value) => [`${formatValue(value)} °C`, isAverage ? "Média do minuto" : "Temperatura"]}
               />
               <Line
                 type="linear"
@@ -70,7 +75,13 @@ export default function TemperatureChart({ history }) {
           </ResponsiveContainer>
         </div>
       ) : (
-        <p className="empty chart-empty">Aguardando leituras de temperatura.</p>
+        <p className="empty chart-empty" role="status">
+          {history === null && hasError
+            ? "Histórico indisponível até a conexão voltar."
+            : history === null
+              ? "Carregando histórico…"
+              : "Sem leituras de temperatura no período."}
+        </p>
       )}
     </section>
   );

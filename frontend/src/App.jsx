@@ -204,7 +204,8 @@ function ReadingsTable({ data, query, onApply, isLoading, hasError }) {
 
 export default function App() {
   const [query, setQuery] = useState("limit=100");
-  const { data, error } = useTelemetry(query);
+  const [historyMode, setHistoryMode] = useState("raw");
+  const { data, error } = useTelemetry(query, historyMode);
   const readings = new Map(data?.latest.map((row) => [row.sensor_id, row]));
   const status = error ? "offline" : data ? "online" : "connecting";
   const machine = readings.get("S04");
@@ -271,7 +272,12 @@ export default function App() {
           ))}
         </div>
         <Suspense fallback={<section className="panel empty chart-empty">Carregando gráfico…</section>}>
-          <TemperatureChart history={data?.history ?? []} />
+          <TemperatureChart
+            history={data?.historyMode === historyMode ? data.history : null}
+            mode={historyMode}
+            onChange={setHistoryMode}
+            hasError={Boolean(error)}
+          />
         </Suspense>
         <ReadingsTable data={data} query={query} onApply={setQuery} isLoading={!data && !error} hasError={Boolean(error)} />
       </main>
