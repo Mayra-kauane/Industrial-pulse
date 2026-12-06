@@ -1,5 +1,6 @@
 import argparse
 import json
+import logging
 import random
 import time
 from dataclasses import dataclass
@@ -100,20 +101,34 @@ def main():
     parser = argparse.ArgumentParser(description="Simula a telemetria de seis sensores.")
     parser.add_argument("--scenario", choices=("overheat", "safety-breach"))
     parser.add_argument("--once", action="store_true", help="Gera um ciclo e encerra.")
+    parser.add_argument("--persist", action="store_true", help="Grava as leituras no MongoDB.")
     args = parser.parse_args()
+
+    storage = None
+    if args.persist:
+        from simulator.storage import MongoStorage
+
+        logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+        storage = MongoStorage()
 
     simulator = Simulator()
     try:
         while True:
-            for reading in simulator.step(args.scenario):
-                reading["timestamp"] = reading["timestamp"].isoformat()
-                print(json.dumps(reading), flush=True)
+            cycle_start = time.monotonic()
+            readings = simulator.step(args.scenario)
+            saved = storage is None or storage.save(readings)
+            for reading in readings:
+                output = {**reading, "timestamp": reading["timestamp"].isoformat()}
+                print(json.dumps(output), flush=True)
             if args.once:
-                return
-            time.sleep(2)
+                return 0 if saved else 1
+            time.sleep(max(0, cycle_start + 2 - time.monotonic()))
     except KeyboardInterrupt:
-        return
+        return 0
+    finally:
+        if storage is not None:
+            storage.close()
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
