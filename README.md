@@ -2,7 +2,7 @@
 
 Painel web para acompanhar a telemetria simulada de uma linha de produção.
 
-Fluxo de dados previsto: simulador Python, MongoDB, API FastAPI e painel React.
+Fluxo de dados: simulador Python, MongoDB, API FastAPI e painel React.
 
 ## Executar o simulador
 
@@ -78,3 +78,17 @@ Use datas ISO 8601 com fuso horário (por exemplo, `2026-12-06T00:00:00Z`). Os l
 python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
+
+## Executar o painel React
+
+Mantenha o MongoDB, o simulador com `--persist` e a API em execução. Em outro terminal, a partir da raiz do projeto:
+
+```powershell
+cd frontend
+npm.cmd ci
+npm.cmd run dev
+```
+
+Abra o endereço indicado pelo Vite, normalmente `http://localhost:5173`. O Vite encaminha as chamadas de `/api` para `http://127.0.0.1:8000`. Se a API estiver em outro endereço, defina `API_PROXY_TARGET` antes de iniciar o Vite.
+
+O painel consulta as leituras a cada três segundos. A tabela permite aplicar filtros por sensor, nível e período, e ordenar pelos títulos das colunas. Se houver falha de conexão, o painel mantém a última atualização disponível e indica quando o serviço volta a responder. Em `frontend/`, use `npm.cmd run build` para gerar os arquivos estáticos em `dist/`.
